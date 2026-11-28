@@ -3,6 +3,7 @@ package com.termux.view;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -40,6 +41,14 @@ public final class TerminalRenderer {
     /** Reusable destination rect for drawing sixel bitmaps, to avoid per-frame allocations. */
     private RectF mBitmapDestRect;
 
+    /** Underline metrics and scratch objects for styled underlines (kitty SGR 4:x). */
+    private final float mUnderlineThickness;
+    private final Path mCurlyPath = new Path();
+    private final Paint mCurlyPaint = new Paint();
+
+    /** The emulator currently being rendered, for per-emulator state like the underline color. */
+    private TerminalEmulator mCurrentEmulator;
+
     public TerminalRenderer(int textSize, Typeface typeface) {
         mTextSize = textSize;
         mTypeface = typeface;
@@ -53,6 +62,12 @@ public final class TerminalRenderer {
         mFontLineSpacingAndAscent = mFontLineSpacing + mFontAscent;
         mFontWidth = mTextPaint.measureText("X");
 
+        mUnderlineThickness = Math.max(1.f, textSize / 14.f);
+
+        mCurlyPaint.setStyle(Paint.Style.STROKE);
+        mCurlyPaint.setStrokeWidth(mUnderlineThickness);
+        mCurlyPaint.setAntiAlias(true);
+
         StringBuilder sb = new StringBuilder(" ");
         for (int i = 0; i < asciiMeasures.length; i++) {
             sb.setCharAt(0, (char) i);
@@ -63,6 +78,7 @@ public final class TerminalRenderer {
     /** Render the terminal to a canvas with at a specified row scroll, and an optional rectangular selection. */
     public final void render(TerminalEmulator mEmulator, Canvas canvas, int topRow,
                              int selectionY1, int selectionY2, int selectionX1, int selectionX2) {
+        mCurrentEmulator = mEmulator;
         final boolean reverseVideo = mEmulator.isReverseVideo();
         final int endRow = topRow + mEmulator.mRows;
         final int columns = mEmulator.mColumns;
@@ -254,10 +270,32 @@ public final class TerminalRenderer {
             }
 
             mTextPaint.setFakeBoldText(bold);
-            mTextPaint.setUnderlineText(underline);
             mTextPaint.setTextSkewX(italic ? -0.35f : 0.f);
             mTextPaint.setStrikeThruText(strikeThrough);
             mTextPaint.setColor(foreColor);
+
+            // Draw underline manually when a non-default style or underline color is requested,
+            // since Paint#setUnderlineText only supports a plain single underline.
+            int underlineStyle = TextStyle.decodeUnderlineStyle(textStyle);
+            int underlineColor = foreColor;
+            if (mCurrentEmulator != null) {
+                int uc = mCurrentEmulator.getUnderlineColor();
+                // COLOR_INDEX_FOREGROUND is the sentinel for "no SGR 58 color set"
+                // (the initial value and what SGR 59 resets to), in which case the
+                // underline is drawn in the text color like xterm does.
+                if (uc != TextStyle.COLOR_INDEX_FOREGROUND) {
+                    if ((uc & 0xff000000) != 0xff000000 && uc >= 0 && uc < TextStyle.NUM_INDEXED_COLORS)
+                        uc = palette[uc];
+                    underlineColor = uc;
+                }
+            }
+            boolean customUnderline = underline && (underlineStyle >= 2 || underlineColor != foreColor);
+            if (customUnderline) {
+                drawStyledUnderline(canvas, left, right, y, underlineStyle, underlineColor);
+                mTextPaint.setUnderlineText(false);
+            } else {
+                mTextPaint.setUnderlineText(underline);
+            }
 
             // The text alignment is the default Paint.Align.LEFT.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -268,6 +306,57 @@ public final class TerminalRenderer {
         }
 
         if (savedMatrix) canvas.restore();
+    }
+
+    /**
+     * Draw a styled underline (kitty SGR 4:x / ECMA-48) under the text run:
+     * 2=double, 3=curly, 4=dotted, 5=dashed. Single underlines keep using the fast
+     * Paint#setUnderlineText path.
+     */
+    private void drawStyledUnderline(Canvas canvas, float left, float right, float y, int style, int color) {
+        int savedColor = mTextPaint.getColor();
+        mTextPaint.setColor(color);
+        mTextPaint.setUnderlineText(false);
+        // y is the bottom of the cell; draw the underline just above it, inside the cell.
+        float underlineY = y - mUnderlineThickness * 2;
+        switch (style) {
+            case 2: // Double underline.
+                canvas.drawRect(left, underlineY, right, underlineY + mUnderlineThickness, mTextPaint);
+                canvas.drawRect(left, underlineY + mUnderlineThickness * 2, right, underlineY + mUnderlineThickness * 3, mTextPaint);
+                break;
+            case 3: { // Curly underline (spell check style), drawn as a sine arc.
+                mCurlyPath.reset();
+                mCurlyPath.moveTo(left, underlineY + mUnderlineThickness);
+                float step = mFontWidth / 2.f;
+                boolean up = true;
+                for (float x = left + step; x <= right + 0.01f; x += step) {
+                    mCurlyPath.quadTo(x - step / 2.f, up ? underlineY : underlineY + mUnderlineThickness * 2,
+                        x, underlineY + mUnderlineThickness);
+                    up = !up;
+                }
+                mCurlyPaint.setColor(color);
+                canvas.drawPath(mCurlyPath, mCurlyPaint);
+                break;
+            }
+            case 4: { // Dotted underline.
+                float radius = mUnderlineThickness / 2.f;
+                float step = radius * 3.f;
+                for (float x = left + radius; x < right; x += step)
+                    canvas.drawCircle(x, underlineY + radius, radius, mTextPaint);
+                break;
+            }
+            case 5: { // Dashed underline.
+                float dash = mFontWidth * 2.f;
+                float gap = mFontWidth;
+                for (float x = left; x < right; x += dash + gap)
+                    canvas.drawRect(x, underlineY, Math.min(x + dash, right), underlineY + mUnderlineThickness, mTextPaint);
+                break;
+            }
+            default: // 1 = single (or unspecified): plain line.
+                canvas.drawRect(left, underlineY, right, underlineY + mUnderlineThickness, mTextPaint);
+                break;
+        }
+        mTextPaint.setColor(savedColor);
     }
 
     public float getFontWidth() {

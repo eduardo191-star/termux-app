@@ -622,6 +622,14 @@ public final class TerminalEmulator {
         return mCursorStyle;
     }
 
+    /**
+     * Get the current underline color set with SGR 58, or
+     * {@link TextStyle#COLOR_INDEX_FOREGROUND} if it was reset with SGR 59 or never set.
+     */
+    public int getUnderlineColor() {
+        return mUnderlineColor;
+    }
+
     /** Set the terminal cursor style. */
     public void setCursorStyle() {
         Integer cursorStyle = null;
@@ -2488,16 +2496,25 @@ public final class TerminalEmulator {
                 if (i + 1 <= mArgIndex && ((mArgsSubParamsBitSet & (1 << (i + 1))) != 0)) {
                     // Sub parameter, see https://sw.kovidgoyal.net/kitty/underlines/
                     i++;
-                    if (mArgs[i] == 0) {
+                    int style = getArg(i, 0, false);
+                    if (style == 0) {
                         // No underline.
-                        mEffect &= ~TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE;
+                        mEffect &= ~(TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE | TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE_STYLE_MASK);
                     } else {
-                        // Different variations of underlines: https://sw.kovidgoyal.net/kitty/underlines/
+                        // Different variations of underlines: 1=single, 2=double, 3=curly, 4=dotted, 5=dashed.
                         mEffect |= TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE;
+                        mEffect = (mEffect & ~TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE_STYLE_MASK)
+                            | (Math.min(style, 5) << 11);
                     }
                 } else {
                     mEffect |= TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE;
                 }
+            } else if (code == 21) {
+                // Double underline (ECMA-48/kitty). Some other terminals use 21 to clear bold,
+                // but xterm, kitty and VTE treat it as double underline.
+                mEffect |= TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE;
+                mEffect = (mEffect & ~TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE_STYLE_MASK)
+                    | (2 << 11);
             } else if (code == 5) {
                 mEffect |= TextStyle.CHARACTER_ATTRIBUTE_BLINK;
             } else if (code == 7) {
@@ -2515,7 +2532,7 @@ public final class TerminalEmulator {
             } else if (code == 23) { // not italic, but rarely used as such; clears standout with TERM=screen
                 mEffect &= ~TextStyle.CHARACTER_ATTRIBUTE_ITALIC;
             } else if (code == 24) { // underline: none
-                mEffect &= ~TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE;
+                mEffect &= ~(TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE | TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE_STYLE_MASK);
             } else if (code == 25) { // blink: none
                 mEffect &= ~TextStyle.CHARACTER_ATTRIBUTE_BLINK;
             } else if (code == 27) { // image: positive
@@ -2555,7 +2572,10 @@ public final class TerminalEmulator {
                 } else if (firstArg == 5) {
                     int color = getArg(i + 2, 0, false);
                     i += 2; // "5;P_s"
-                    if (color >= 0 && color < TextStyle.NUM_INDEXED_COLORS) {
+                    // Only accept the 256 standard palette entries (0-255). Indices 256+ are
+                    // the special foreground/background/cursor colors and must not be
+                    // settable through SGR (previously 256-258 were wrongly accepted).
+                    if (color >= 0 && color < 256) {
                         switch (code) {
                             case 38: mForeColor = color; break;
                             case 48: mBackColor = color; break;

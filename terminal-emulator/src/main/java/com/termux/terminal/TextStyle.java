@@ -93,7 +93,12 @@ public final class TextStyle {
     }
 
     public static int decodeEffect(long style) {
-        return (int) (style & 0b11111111111);
+        return (int) (style & (0b11111111111L | CHARACTER_ATTRIBUTE_UNDERLINE_STYLE_MASK));
+    }
+
+    /** Extract the underline style (0=not specified, 1=single, 2=double, 3=curly, 4=dotted, 5=dashed). */
+    public static int decodeUnderlineStyle(long style) {
+        return (int) ((style & CHARACTER_ATTRIBUTE_UNDERLINE_STYLE_MASK) >> 11);
     }
 
 
