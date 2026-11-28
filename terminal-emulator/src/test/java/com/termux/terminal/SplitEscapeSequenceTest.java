@@ -1,6 +1,7 @@
 package com.termux.terminal;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /**
  * Regression tests for termux-app issue #5307: the VT100/VT420 parser must handle escape
@@ -14,18 +15,19 @@ public class SplitEscapeSequenceTest extends TerminalTestCase {
         byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
         for (int i = 0; i < bytes.length; i += chunkSize) {
             int len = Math.min(chunkSize, bytes.length - i);
-            mTerminal.append(bytes, i, len);
+            mTerminal.append(Arrays.copyOfRange(bytes, i, i + len), len);
             assertInvariants();
         }
         return this;
     }
 
     public void testCsiColorSequenceSplitByteByByte() {
-        String expected = withTerminalSized(10, 3).enterString("\033[1;32mhello\033[0m").assertLinesAre(
+        withTerminalSized(10, 3).enterString("\033[1;32mhello\033[0m").assertLinesAre(
             "hello     ",
             "          ",
             "          "
-        ).getStyleAt(0, 0);
+        );
+        long expectedStyle = getStyleAt(0, 0);
 
         // Same input, one byte at a time:
         withTerminalSized(10, 3);
@@ -35,7 +37,7 @@ public class SplitEscapeSequenceTest extends TerminalTestCase {
             "          ",
             "          "
         );
-        assertEquals("Color from split sequence must match unsplit sequence", expected, getStyleAt(0, 0));
+        assertEquals("Color from split sequence must match unsplit sequence", expectedStyle, getStyleAt(0, 0));
     }
 
     public void testCsiCursorMoveSplitAcrossChunks() {
@@ -99,15 +101,14 @@ public class SplitEscapeSequenceTest extends TerminalTestCase {
         // The exact scenario from #5307: server output with color sequences interleaved
         // with plain text, delivered in odd-sized chunks.
         String seq = "\033[31mAccess granted: \033[0mcode 1234\n";
-        StringBuilder expected = new StringBuilder();
         withTerminalSized(20, 3).enterString(seq);
-        expected.append(mTerminal.getScreen().getSelectedText(0, 0, 19, 0));
+        String expected = mTerminal.getScreen().getSelectedText(0, 0, 19, 0);
 
         for (int chunk = 1; chunk <= 5; chunk++) {
             withTerminalSized(20, 3);
             enterStringChunked(seq, chunk);
             String text = mTerminal.getScreen().getSelectedText(0, 0, 19, 0);
-            assertEquals("chunk=" + chunk, expected.toString(), text);
+            assertEquals("chunk=" + chunk, expected, text);
         }
     }
 
@@ -117,7 +118,7 @@ public class SplitEscapeSequenceTest extends TerminalTestCase {
         withTerminalSized(12, 3).enterString(seq).assertLinesAre(
             "ñandú       ",
             "x           ",
-            "             "
+            "            "
         ).assertInvariants();
 
         for (int chunk = 1; chunk <= 7; chunk++) {
@@ -126,7 +127,7 @@ public class SplitEscapeSequenceTest extends TerminalTestCase {
             assertLinesAre(
                 "ñandú       ",
                 "x           ",
-                "             "
+                "            "
             );
         }
     }

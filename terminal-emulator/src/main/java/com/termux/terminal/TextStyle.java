@@ -35,6 +35,11 @@ public final class TextStyle {
     private final static int CHARACTER_ATTRIBUTE_TRUECOLOR_FOREGROUND = 1 << 9;
     /** If true (24-bit) color is used for the cell for foreground. */
     private final static int CHARACTER_ATTRIBUTE_TRUECOLOR_BACKGROUND= 1 << 10;
+    /**
+     * Underline style (SGR 4:x, https://sw.kovidgoyal.net/kitty/underlines/) stored in bits 11-14:
+     * 1=single (default), 2=double, 3=curly, 4=dotted, 5=dashed. 0 means style not specified.
+     */
+    public final static int CHARACTER_ATTRIBUTE_UNDERLINE_STYLE_MASK = 0b1111 << 11;
     /** If true, character represents a {@link TerminalBitmap} slice, not text. */
     public final static int TERMINAL_BITMAP = 1 << 15;
 
@@ -49,7 +54,9 @@ public final class TextStyle {
     final static long NORMAL = encode(COLOR_INDEX_FOREGROUND, COLOR_INDEX_BACKGROUND, 0);
 
     static long encode(int foreColor, int backColor, int effect) {
-        long result = effect & 0b111111111;
+        // Keep the base effect bits (0-8) and the underline style bits (11-14). The
+        // truecolor flags (9-10) are set explicitly below and must not leak in from effect.
+        long result = effect & (0b111111111L | CHARACTER_ATTRIBUTE_UNDERLINE_STYLE_MASK);
         if ((0xff000000 & foreColor) == 0xff000000) {
             // 24-bit color.
             result |= CHARACTER_ATTRIBUTE_TRUECOLOR_FOREGROUND | ((foreColor & 0x00ffffffL) << 40L);
