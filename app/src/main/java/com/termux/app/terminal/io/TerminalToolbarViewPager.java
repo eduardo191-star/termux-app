@@ -69,8 +69,15 @@ public class TerminalToolbarViewPager {
                     if (session != null) {
                         if (session.isRunning()) {
                             String textToSend = editText.getText().toString();
-                            if (textToSend.length() == 0) textToSend = "\r";
-                            session.write(textToSend);
+                            if (textToSend.length() == 0) {
+                                // Empty submission keeps normal "Enter" semantics.
+                                session.write("\r");
+                            } else if (session.getEmulator() != null) {
+                                // Send composed toolbar text with paste semantics so that
+                                // Bracketed Paste Mode (DECSET 2004) is honored, like the
+                                // other paste entry points (termux-app issue #5309).
+                                session.getEmulator().paste(textToSend);
+                            }
                         } else if (mActivity.getTermuxTerminalSessionClient() != null) {
                             mActivity.getTermuxTerminalSessionClient().removeFinishedSession(session);
                         }

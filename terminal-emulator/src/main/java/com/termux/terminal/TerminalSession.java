@@ -45,8 +45,12 @@ public final class TerminalSession extends TerminalOutput {
     /**
      * A queue written to from the main thread due to user interaction, and read by another thread which forwards by
      * writing to the {@link #mTerminalFileDescriptor}.
+     *
+     * A 64 KiB capacity is used (matching {@link #mProcessToTerminalIOQueue}) so that the main thread rarely
+     * blocks in {@link ByteQueue#write(byte[], int, int)} when the pty buffer is temporarily full because the
+     * shell/TUI is not reading, which previously caused input-dispatch ANRs (termux-app issue #5379).
      */
-    final ByteQueue mTerminalToProcessIOQueue = new ByteQueue(4096);
+    final ByteQueue mTerminalToProcessIOQueue = new ByteQueue(64 * 1024);
     /** Buffer to write translate code points into utf8 before writing to mTerminalToProcessIOQueue */
     private final byte[] mUtf8InputBuffer = new byte[5];
 
