@@ -29,7 +29,10 @@ android {
         implementation "androidx.preference:preference:1.2.1"
         implementation "androidx.viewpager:viewpager:1.0.0"
         implementation "com.google.android.material:material:1.12.0"
-        implementation "com.google.guava:guava:33.4.0-android"
+        // The -jre variant is required because termux-shared FileUtils uses
+        // MoreFiles/RecursiveDeleteOption, which are stripped from the -android variant.
+        // 33.x fixes CVE-2018-10237, CVE-2020-8908 and CVE-2023-2976.
+        implementation "com.google.guava:guava:33.4.0-jre"
         implementation "io.noties.markwon:core:$markwonVersion"
         implementation "io.noties.markwon:ext-strikethrough:$markwonVersion"
         implementation "io.noties.markwon:linkify:$markwonVersion"
