@@ -307,6 +307,10 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
         InputDevice inputDevice = event.getDevice();
         if (mActivity.getProperties().areVirtualVolumeKeysDisabled()) {
             return false;
+        } else if (mActivity.getTerminalView().mEmulator == null) {
+            // Do not steal volume buttons in a broken state (bootstrap failed/dialog showing),
+            // so the user can still use them normally (termux-app issue #5461).
+            return false;
         } else if (inputDevice != null && inputDevice.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
             // Do not steal dedicated buttons from a full external keyboard.
             return false;
@@ -562,7 +566,14 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             } else {
                 Logger.logVerbose(LOG_TAG, "Showing/Hiding soft keyboard on toggle");
                 KeyboardUtils.clearDisableSoftKeyboardFlags(mActivity);
-                KeyboardUtils.toggleSoftKeyboard(mActivity);
+                // Explicitly show/hide based on the actual visibility instead of using
+                // InputMethodManager#toggleSoftInput(SHOW_FORCED), which is deprecated and
+                // can leave the IME in a stuck looping state on newer Android versions
+                // (termux-app issue #5358).
+                if (KeyboardUtils.isSoftKeyboardVisible(mActivity))
+                    KeyboardUtils.hideSoftKeyboard(mActivity, mActivity.getTerminalView());
+                else
+                    KeyboardUtils.showSoftKeyboard(mActivity, mActivity.getTerminalView());
             }
         }
     }

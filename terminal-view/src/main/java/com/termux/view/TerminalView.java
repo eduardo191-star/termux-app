@@ -785,6 +785,10 @@ public final class TerminalView extends View {
             return true;
         } else if (keyCode == KeyEvent.KEYCODE_LANGUAGE_SWITCH) {
             return super.onKeyDown(keyCode, event);
+        } else if (keyCode == KeyEvent.KEYCODE_SYSRQ) {
+            // Let the system handle the Print Screen key so that screenshots work while
+            // Termux is focused, instead of sending "\033[32~" to the terminal (#5365).
+            return super.onKeyDown(keyCode, event);
         }
 
         final int metaState = event.getMetaState();
