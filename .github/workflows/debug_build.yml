@@ -27,10 +27,26 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          exit_on_error() { echo "$1"; exit 1; }
+
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            exit_on_error "KEYSTORE_BASE64 secret is not set. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD and KEYSTORE_ALIAS repo secrets."
+          fi
+
+          mkdir -p app/build/termux-signing
+          echo "$KEYSTORE_BASE64" | base64 -d > app/build/termux-signing/termux-release.jks
+          test -s app/build/termux-signing/termux-release.jks || exit_on_error "Failed to decode keystore."
+
       - name: Build APKs
         shell: bash {0}
         env:
           PACKAGE_VARIANT: ${{ matrix.package_variant }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
         run: |
           exit_on_error() { echo "$1"; exit 1; }
 
@@ -48,8 +64,8 @@ jobs:
            exit_on_error "The versionName '${RELEASE_VERSION_NAME/v/}' is not a valid version as per semantic version '2.0.0' spec in the format 'major.minor.patch(-prerelease)(+buildmetadata)'. https://semver.org/spec/v2.0.0.html."
           fi
 
-          APK_DIR_PATH="./app/build/outputs/apk/debug"
-          APK_VERSION_TAG="$RELEASE_VERSION_NAME-${{ env.PACKAGE_VARIANT }}-github-debug" # Note the "-", GITHUB_SHA will already have "+" before it
+          APK_DIR_PATH="./app/build/outputs/apk/release"
+          APK_VERSION_TAG="$RELEASE_VERSION_NAME-${{ env.PACKAGE_VARIANT }}-github-release" # Note the "-", GITHUB_SHA will already have "+" before it
           APK_BASENAME_PREFIX="termux-app_$APK_VERSION_TAG"
 
           # Used by attachment steps later
@@ -61,7 +77,8 @@ jobs:
           export TERMUX_APP_VERSION_NAME="${RELEASE_VERSION_NAME/v/}" # Used by app/build.gradle
           export TERMUX_APK_VERSION_TAG="$APK_VERSION_TAG" # Used by app/build.gradle
           export TERMUX_PACKAGE_VARIANT="${{ env.PACKAGE_VARIANT }}" # Used by app/build.gradle
-          if ! ./gradlew assembleDebug; then
+          export TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS=1 # Build per-ABI APKs + universal so that the validation below passes
+          if ! ./gradlew assembleRelease; then
             exit_on_error "Build failed for '$APK_VERSION_TAG' build."
           fi
 

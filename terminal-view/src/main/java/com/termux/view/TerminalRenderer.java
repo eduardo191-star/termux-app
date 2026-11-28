@@ -37,6 +37,9 @@ public final class TerminalRenderer {
 
     private final float[] asciiMeasures = new float[127];
 
+    /** Reusable destination rect for drawing sixel bitmaps, to avoid per-frame allocations. */
+    private RectF mBitmapDestRect;
+
     public TerminalRenderer(int textSize, Typeface typeface) {
         mTextSize = textSize;
         mTypeface = typeface;
@@ -109,8 +112,9 @@ public final class TerminalRenderer {
                         float left = column * mFontWidth;
                         float top = heightOffset - mFontLineSpacing;
                         Rect bitmapSrcRect = mEmulator.getScreen().getSixelRect(style);
-                        RectF bitmapDestRect = new RectF(left, top, left + mFontWidth, top + mFontLineSpacing);
-                        canvas.drawBitmap(bitmap, bitmapSrcRect, bitmapDestRect, null);
+                        if (mBitmapDestRect == null) mBitmapDestRect = new RectF();
+                        mBitmapDestRect.set(left, top, left + mFontWidth, top + mFontLineSpacing);
+                        canvas.drawBitmap(bitmap, bitmapSrcRect, mBitmapDestRect, null);
                     }
                     column += 1;
                     measuredWidthForRun = 0.f;

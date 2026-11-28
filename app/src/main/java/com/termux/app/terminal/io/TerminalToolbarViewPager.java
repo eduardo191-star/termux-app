@@ -71,7 +71,7 @@ public class TerminalToolbarViewPager {
                             String textToSend = editText.getText().toString();
                             if (textToSend.length() == 0) textToSend = "\r";
                             session.write(textToSend);
-                        } else {
+                        } else if (mActivity.getTermuxTerminalSessionClient() != null) {
                             mActivity.getTermuxTerminalSessionClient().removeFinishedSession(session);
                         }
                         editText.setText("");

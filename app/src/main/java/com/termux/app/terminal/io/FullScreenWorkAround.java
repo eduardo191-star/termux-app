@@ -3,6 +3,7 @@ package com.termux.app.terminal.io;
 import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 
 import com.termux.app.TermuxActivity;
 
@@ -21,9 +22,14 @@ public class FullScreenWorkAround {
 
     private final int mNavBarHeight;
 
+    private static FullScreenWorkAround mInstance;
 
+    /** Apply the fullscreen workaround, replacing any previously applied instance so that
+     * listeners do not accumulate on the ViewTreeObserver on activity recreation. */
     public static void apply(TermuxActivity activity) {
-        new FullScreenWorkAround(activity);
+        if (mInstance != null)
+            mInstance.remove();
+        mInstance = new FullScreenWorkAround(activity);
     }
 
     private FullScreenWorkAround(TermuxActivity activity) {
@@ -31,7 +37,24 @@ public class FullScreenWorkAround {
         mChildOfContent = content.getChildAt(0);
         mViewGroupLayoutParams = mChildOfContent.getLayoutParams();
         mNavBarHeight = activity.getNavBarHeight();
-        mChildOfContent.getViewTreeObserver().addOnGlobalLayoutListener(this::possiblyResizeChildOfContent);
+        mChildOfContent.getViewTreeObserver().addOnGlobalLayoutListener(mOnGlobalLayoutListener);
+    }
+
+    private final ViewTreeObserver.OnGlobalLayoutListener mOnGlobalLayoutListener =
+        new ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                possiblyResizeChildOfContent();
+            }
+        };
+
+    /** Remove the global layout listener so that the activity can be garbage collected. */
+    public void remove() {
+        if (mChildOfContent != null) {
+            ViewTreeObserver observer = mChildOfContent.getViewTreeObserver();
+            if (observer.isAlive())
+                observer.removeOnGlobalLayoutListener(mOnGlobalLayoutListener);
+        }
     }
 
     private void possiblyResizeChildOfContent() {

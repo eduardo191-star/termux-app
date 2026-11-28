@@ -985,7 +985,7 @@ public final class TerminalView extends View {
     public void updateSize() {
         int viewWidth = getWidth();
         int viewHeight = getHeight();
-        if (viewWidth == 0 || viewHeight == 0 || mTermSession == null) return;
+        if (viewWidth == 0 || viewHeight == 0 || mTermSession == null || mRenderer == null) return;
 
         // Set to 80 and 24 if you want to enable vttest.
         int newColumns = Math.max(4, (int) (viewWidth / mRenderer.mFontWidth));
@@ -1354,8 +1354,11 @@ public final class TerminalView extends View {
                     invalidate();
                 }
             } finally {
-                // Recall the Runnable after mBlinkRate milliseconds to toggle the blink state
-                mTerminalCursorBlinkerHandler.postDelayed(this, mBlinkRate);
+                // Only re-post this runnable if it is still the current blinker runnable, otherwise
+                // an old instance that was already queued when stopTerminalCursorBlinker() ran would
+                // keep re-posting itself forever, leaking the runnable and invalidating the view.
+                if (mTerminalCursorBlinkerRunnable == this)
+                    mTerminalCursorBlinkerHandler.postDelayed(this, mBlinkRate);
             }
         }
     }

@@ -29,7 +29,7 @@ android {
         implementation "androidx.preference:preference:1.2.1"
         implementation "androidx.viewpager:viewpager:1.0.0"
         implementation "com.google.android.material:material:1.12.0"
-        implementation "com.google.guava:guava:24.1-jre"
+        implementation "com.google.guava:guava:33.4.0-android"
         implementation "io.noties.markwon:core:$markwonVersion"
         implementation "io.noties.markwon:ext-strikethrough:$markwonVersion"
         implementation "io.noties.markwon:linkify:$markwonVersion"
@@ -84,6 +84,31 @@ android {
             storePassword 'xrj45yWGLbsO7W0v'
             keyPassword 'xrj45yWGLbsO7W0v'
         }
+
+        release {
+            // CI signing: the keystore is provided via the KEYSTORE_BASE64,
+            // KEYSTORE_PASSWORD and KEYSTORE_ALIAS secrets and decoded at build time.
+            // Locally (no secrets set), release builds fall back to the debug key so
+            // that `assembleRelease` still works for developers.
+            def keystoreBase64 = System.getenv("KEYSTORE_BASE64")
+            def keystorePassword = System.getenv("KEYSTORE_PASSWORD")
+            def keystoreAlias = System.getenv("KEYSTORE_ALIAS")
+            if (keystoreBase64 != null && !keystoreBase64.isEmpty()
+                && keystorePassword != null && !keystorePassword.isEmpty()) {
+                // The keystore file itself is decoded from KEYSTORE_BASE64 by the CI
+                // workflow before Gradle runs; here we only reference its path.
+                def keystoreFile = file("$buildDir/termux-signing/termux-release.jks")
+                storeFile keystoreFile
+                storePassword keystorePassword
+                keyAlias (keystoreAlias != null && !keystoreAlias.isEmpty() ? keystoreAlias : "termux")
+                keyPassword keystorePassword
+            } else {
+                storeFile file('testkey_untrusted.jks')
+                keyAlias 'alias'
+                storePassword 'xrj45yWGLbsO7W0v'
+                keyPassword 'xrj45yWGLbsO7W0v'
+            }
+        }
     }
 
     buildTypes {
@@ -91,6 +116,7 @@ android {
             minifyEnabled true
             shrinkResources false // Reproducible builds
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
         }
 
         debug {
@@ -147,8 +173,8 @@ android {
 
 dependencies {
     testImplementation "junit:junit:4.13.2"
-    testImplementation "org.robolectric:robolectric:4.10"
-    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:1.1.5"
+    testImplementation "org.robolectric:robolectric:4.14.1"
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
 }
 
 task versionName {

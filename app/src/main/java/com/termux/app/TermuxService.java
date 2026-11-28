@@ -107,6 +107,13 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
     private static final String LOG_TAG = "TermuxService";
 
+    /**
+     * Safety-net timeout for the partial wake lock (6 hours). Prevents the wake lock from being
+     * held indefinitely if {@link #onDestroy()} is never called, which would drain the battery.
+     * The user can re-acquire the wake lock from the notification action if it expires.
+     */
+    private static final long TERMUX_WAKELOCK_TIMEOUT_MS = 6 * 60 * 60 * 1000L;
+
     @Override
     public void onCreate() {
         Logger.logVerbose(LOG_TAG, "onCreate");
@@ -160,9 +167,10 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             }
         }
 
-        // If this service really do get killed, there is no point restarting it automatically - let the user do on next
-        // start of {@link Term):
-        return Service.START_NOT_STICKY;
+        // Restart the service with the same intent if it gets killed by the system while sessions
+        // are still running, so that background sessions are not silently lost by Doze or memory
+        // pressure. The user can still stop it via the notification "exit" action.
+        return Service.START_STICKY;
     }
 
     @Override
@@ -203,7 +211,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     /** Make service run in foreground mode. */
     private void runStartForeground() {
         setupNotificationChannel();
-        startForeground(TermuxConstants.TERMUX_APP_NOTIFICATION_ID, buildNotification());
+        Notification notification = buildNotification();
+        if (notification != null)
+            startForeground(TermuxConstants.TERMUX_APP_NOTIFICATION_ID, notification);
     }
 
     /** Make service leave foreground mode. */
@@ -284,8 +294,12 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             ExecutionCommand executionCommand = termuxTasks.get(i).getExecutionCommand();
             if (executionCommand.isPluginExecutionCommandWithPendingResult())
                 termuxTasks.get(i).killIfExecuting(this, true);
-            else
+            else {
+                // Kill the task's process before removing it so that no orphan processes are
+                // left running without an owner or notification after the service is destroyed.
+                termuxTasks.get(i).killIfExecuting(this, true);
                 mShellManager.mTermuxTasks.remove(termuxTasks.get(i));
+            }
         }
 
         for (int i = 0; i < pendingPluginExecutionCommands.size(); i++) {
@@ -312,11 +326,16 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TermuxConstants.TERMUX_APP_NAME.toLowerCase() + ":service-wakelock");
-        mWakeLock.acquire();
+        // Use a timeout as a safety net so that the wake lock is never held indefinitely if
+        // onDestroy() is not called, which would drain the user's battery. The timeout is
+        // renewed each time the user explicitly re-acquires the wake lock.
+        mWakeLock.setReferenceCounted(false);
+        mWakeLock.acquire(TERMUX_WAKELOCK_TIMEOUT_MS);
 
         // http://tools.android.com/tech-docs/lint-in-studio-2-3#TOC-WifiManager-Leak
         WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         mWifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, TermuxConstants.TERMUX_APP_NAME.toLowerCase());
+        mWifiLock.setReferenceCounted(false);
         mWifiLock.acquire();
 
         if (!PermissionUtils.checkIfBatteryOptimizationsDisabled(this)) {
@@ -784,7 +803,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
         // Set pending intent to be launched when notification is clicked
         Intent notificationIntent = TermuxActivity.newInstance(this);
-        PendingIntent contentIntent = PendingIntent.getActivity(this, 0, notificationIntent, 0);
+        PendingIntent contentIntent = PendingIntent.getActivity(this, 0, notificationIntent,
+            PendingIntent.FLAG_IMMUTABLE);
 
 
         // Set notification text
@@ -827,7 +847,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
         // Set Exit button action
         Intent exitIntent = new Intent(this, TermuxService.class).setAction(TERMUX_SERVICE.ACTION_STOP_SERVICE);
-        builder.addAction(android.R.drawable.ic_delete, res.getString(R.string.notification_action_exit), PendingIntent.getService(this, 0, exitIntent, 0));
+        builder.addAction(android.R.drawable.ic_delete, res.getString(R.string.notification_action_exit), PendingIntent.getService(this, 0, exitIntent, PendingIntent.FLAG_IMMUTABLE));
 
 
         // Set Wakelock button actions
@@ -835,7 +855,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         Intent toggleWakeLockIntent = new Intent(this, TermuxService.class).setAction(newWakeAction);
         String actionTitle = res.getString(wakeLockHeld ? R.string.notification_action_wake_unlock : R.string.notification_action_wake_lock);
         int actionIcon = wakeLockHeld ? android.R.drawable.ic_lock_idle_lock : android.R.drawable.ic_lock_lock;
-        builder.addAction(actionIcon, actionTitle, PendingIntent.getService(this, 0, toggleWakeLockIntent, 0));
+        builder.addAction(actionIcon, actionTitle, PendingIntent.getService(this, 0, toggleWakeLockIntent, PendingIntent.FLAG_IMMUTABLE));
 
 
         return builder.build();
@@ -854,7 +874,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             // Exit if we are updating after the user disabled all locks with no sessions or tasks running.
             requestStopService();
         } else {
-            ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(TermuxConstants.TERMUX_APP_NOTIFICATION_ID, buildNotification());
+            Notification notification = buildNotification();
+            if (notification != null)
+                ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(TermuxConstants.TERMUX_APP_NOTIFICATION_ID, notification);
         }
     }
 

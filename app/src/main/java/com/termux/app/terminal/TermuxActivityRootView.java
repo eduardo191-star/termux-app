@@ -3,6 +3,7 @@ package com.termux.app.terminal;
 import android.content.Context;
 import android.graphics.Rect;
 import android.inputmethodservice.InputMethodService;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
@@ -110,9 +111,10 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
                 Logger.logVerbose(LOG_TAG, "onMeasure: Setting bottom margin to " + marginBottom);
             ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) getLayoutParams();
             params.setMargins(0, 0, 0, marginBottom);
-            setLayoutParams(params);
             marginBottom = null;
-            requestLayout();
+            // setLayoutParams() already triggers requestLayout(); calling it explicitly here
+            // caused an extra layout pass on every measure (layout jitter).
+            setLayoutParams(params);
         }
     }
 
@@ -191,8 +193,8 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
                 // if its greater than 0, which was already above the keyboard creating x2x margin.
                 // Adding time check since moving split screen divider in landscape causes jitter
                 // and prevents some infinite loops
-                if ((System.currentTimeMillis() - lastMarginBottomTime) > 40) {
-                    lastMarginBottomTime = System.currentTimeMillis();
+                if ((SystemClock.uptimeMillis() - lastMarginBottomTime) > 40) {
+                    lastMarginBottomTime = SystemClock.uptimeMillis();
                     marginBottom = 0;
                 } else {
                     if (root_view_logging_enabled)
@@ -209,10 +211,10 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
             // onGlobalLayout: Bottom margin already equals 0
             if (isVisibleBecauseExtraMargin) {
                 // Adding time check since prevents infinite loops, like in landscape mode in freeform mode in Taskbar
-                if ((System.currentTimeMillis() - lastMarginBottomExtraTime) > 40) {
+                if ((SystemClock.uptimeMillis() - lastMarginBottomExtraTime) > 40) {
                     if (root_view_logging_enabled)
                         Logger.logVerbose(LOG_TAG, "Resetting margin since visible due to extra margin");
-                    lastMarginBottomExtraTime = System.currentTimeMillis();
+                    lastMarginBottomExtraTime = SystemClock.uptimeMillis();
                     // lastMarginBottom must be invalid. May also happen when keyboards are changed.
                     lastMarginBottom = null;
                     setMargin = true;
