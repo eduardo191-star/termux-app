@@ -264,6 +264,11 @@ task downloadBootstraps() {
 
 afterEvaluate {
     android.applicationVariants.all { variant ->
+        // The bootstrap zips are embedded into a native library via .incbin in
+        // termux-bootstrap-zip.S, so the download must complete before any native
+        // build task runs, not just before java compilation (release builds failed
+        // with "Could not find incbin file" when only javaCompile depended on it).
         variant.javaCompileProvider.get().dependsOn(downloadBootstraps)
+        variant.preBuildProvider.get().dependsOn(downloadBootstraps)
     }
 }
