@@ -1017,9 +1017,18 @@ public final class TerminalView extends View {
             }
             setTopRow(topRow);
 
+            // The scroll remainder is a pixel fraction computed with the old font metrics.
+            // Keeping it across a font size change (pinch zoom) offsets scrolling by a
+            // fraction of a row, which visibly shifts ("desyncs") the text.
+            mScrollRemainder = 0.f;
+
             scrollTo(0, 0);
-            invalidate();
         }
+
+        // Always redraw: setTextSize() may only change font metrics while rows/columns
+        // happen to stay the same (rounding), and skipping invalidate() left the view
+        // rendered with the previous font size until the next output arrived.
+        invalidate();
     }
 
     @Override

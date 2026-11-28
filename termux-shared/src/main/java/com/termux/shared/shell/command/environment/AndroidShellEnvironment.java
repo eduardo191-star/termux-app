@@ -5,6 +5,7 @@ import android.content.Context;
 import androidx.annotation.NonNull;
 
 import com.termux.shared.shell.command.ExecutionCommand;
+import com.termux.shared.android.PackageUtils;
 
 import java.io.File;
 import java.util.HashMap;
@@ -39,6 +40,10 @@ public class AndroidShellEnvironment extends UnixShellEnvironment {
 
         environment.put(ENV_COLORTERM, "truecolor");
         environment.put(ENV_TERM, "xterm-256color");
+        // Advertise terminal features so TUI apps (opencode, vim, tmux, etc.) enable
+        // 256-color/truecolor rendering and modern key handling like on a desktop terminal.
+        environment.put("TERM_PROGRAM", "Termux");
+        environment.put("TERM_PROGRAM_VERSION", PackageUtils.getVersionNameForPackage(currentPackageContext));
 
         ShellEnvironmentUtils.putToEnvIfInSystemEnv(environment, "ANDROID_ASSETS");
         ShellEnvironmentUtils.putToEnvIfInSystemEnv(environment, "ANDROID_DATA");
