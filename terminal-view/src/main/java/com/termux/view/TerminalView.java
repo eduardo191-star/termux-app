@@ -17,6 +17,7 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.ActionMode;
+import android.view.Choreographer;
 import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
@@ -124,6 +125,13 @@ public final class TerminalView extends View {
     private String[] mAutoFillHints = new String[0];
 
     private final boolean mAccessibilityEnabled;
+
+    /**
+     * The screen redraw that was deferred because the application requested a synchronized update
+     * with `CSI ? 2026 h`. Posted on the {@link Choreographer} of the main thread so that redraws
+     * happen at most once per display frame instead of once per received chunk of output.
+     */
+    private Choreographer.FrameCallback mInBandSyncUpdateFrameCallback;
 
     /** The {@link KeyEvent} is generated from a virtual keyboard, like manually with the {@link KeyEvent#KeyEvent(int, int)} constructor. */
     public final static int KEY_EVENT_SOURCE_VIRTUAL_KEYBOARD = KeyCharacterMap.VIRTUAL_KEYBOARD; // -1
@@ -289,6 +297,10 @@ public final class TerminalView extends View {
      */
     public boolean attachSession(TerminalSession session) {
         if (session == mTermSession) return false;
+
+        // A redraw may have been deferred by the previous session's synchronized update, which
+        // must not keep running against the emulator of the newly attached session.
+        cancelInBandSyncUpdateRedraw();
 
         mTermSession = session;
         mEmulator = null;
@@ -495,8 +507,54 @@ public final class TerminalView extends View {
 
         mEmulator.clearScrollCounter();
 
-        invalidate();
+        if (mEmulator.isInBandSyncUpdateActive()) {
+            // The application is writing a frame with a synchronized update (CSI ? 2026 h), so
+            // defer redrawing until the update ends or the terminal is next drawn, to avoid
+            // showing a partially written frame (tearing) which is common with TUIs like tmux,
+            // vim, htop, etc.
+            scheduleInBandSyncUpdateRedraw();
+        } else {
+            cancelInBandSyncUpdateRedraw();
+            invalidate();
+        }
         if (mAccessibilityEnabled) setContentDescription(getText());
+    }
+
+    /**
+     * Defer the next screen redraw until the next display frame while a synchronized update is
+     * active. Using the {@link Choreographer} means that a burst of output is rendered at most
+     * once per frame refresh (for example 120 Hz on a display that supports it) instead of once
+     * per received chunk, which reduces wasted work and CPU usage while still ending the update
+     * promptly when the application sends `CSI ? 2026 l`.
+     */
+    private void scheduleInBandSyncUpdateRedraw() {
+        if (mInBandSyncUpdateFrameCallback != null) return;
+
+        mInBandSyncUpdateFrameCallback = new Choreographer.FrameCallback() {
+            @Override
+            public void doFrame(long frameTimeNanos) {
+                mInBandSyncUpdateFrameCallback = null;
+
+                if (mEmulator != null && mEmulator.isInBandSyncUpdateActive()) {
+                    // The update is still active, check again on the next frame. This also makes
+                    // sure that a synchronized update that is never explicitly ended is shown as
+                    // soon as its timeout expires.
+                    scheduleInBandSyncUpdateRedraw();
+                } else {
+                    invalidate();
+                }
+            }
+        };
+
+        Choreographer.getInstance().postFrameCallback(mInBandSyncUpdateFrameCallback);
+    }
+
+    /** Cancel a redraw that was deferred by a synchronized update. */
+    private void cancelInBandSyncUpdateRedraw() {
+        if (mInBandSyncUpdateFrameCallback != null) {
+            Choreographer.getInstance().removeFrameCallback(mInBandSyncUpdateFrameCallback);
+            mInBandSyncUpdateFrameCallback = null;
+        }
     }
 
     /** This must be called by the hosting activity in {@link Activity#onContextMenuClosed(Menu)}
@@ -1478,6 +1536,9 @@ public final class TerminalView extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+
+        // Do not keep a pending frame callback around when the view is no longer displayed.
+        cancelInBandSyncUpdateRedraw();
 
         if (mTextSelectionCursorController != null) {
             // Might solve the following exception
