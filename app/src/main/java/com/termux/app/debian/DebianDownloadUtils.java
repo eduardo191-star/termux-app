@@ -64,9 +64,9 @@ public final class DebianDownloadUtils {
     private static void downloadToFileOnce(@NonNull String url, @NonNull java.util.Map<String, String> headers,
                                            @NonNull File targetFile,
                                            @Nullable ProgressListener progressListener) throws IOException {
-        HttpURLConnection connection = openConnection(url, "GET");
-        for (java.util.Map.Entry<String, String> header : headers.entrySet())
-            connection.setRequestProperty(header.getKey(), header.getValue());
+        // Request properties must be set before the connection is made, so the headers are
+        // passed to openConnection() instead of being applied to the connected instance.
+        HttpURLConnection connection = openConnection(url, "GET", headers);
         try {
             int code = connection.getResponseCode();
             if (code < 200 || code >= 300)
@@ -102,9 +102,9 @@ public final class DebianDownloadUtils {
     /** Fetch a (small) text resource with custom request headers. */
     @NonNull
     public static String fetchText(@NonNull String url, @NonNull java.util.Map<String, String> headers) throws IOException {
-        HttpURLConnection connection = openConnection(url, "GET");
-        for (java.util.Map.Entry<String, String> header : headers.entrySet())
-            connection.setRequestProperty(header.getKey(), header.getValue());
+        // Request properties must be set before the connection is made, so the headers are
+        // passed to openConnection() instead of being applied to the connected instance.
+        HttpURLConnection connection = openConnection(url, "GET", headers);
         try {
             int code = connection.getResponseCode();
             if (code < 200 || code >= 300)
@@ -122,8 +122,13 @@ public final class DebianDownloadUtils {
         }
     }
 
-    /** Open a connection that identifies itself and follows both HTTP and (best effort) relative redirects. */
-    private static HttpURLConnection openConnection(@NonNull String url, @NonNull String method) throws IOException {
+    /**
+     * Open a connection that identifies itself and follows both HTTP and (best effort) relative redirects.
+     * All request properties (the given headers plus the default User-Agent) are set before the
+     * connection is made, since setRequestProperty() throws IllegalStateException afterwards.
+     */
+    private static HttpURLConnection openConnection(@NonNull String url, @NonNull String method,
+                                                    @NonNull java.util.Map<String, String> headers) throws IOException {
         String currentUrl = url;
         for (int redirects = 0; redirects < MAX_REDIRECTS; redirects++) {
             HttpURLConnection connection = (HttpURLConnection) new URL(currentUrl).openConnection();
@@ -131,7 +136,11 @@ public final class DebianDownloadUtils {
             connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setRequestMethod(method);
             connection.setInstanceFollowRedirects(false);
-            connection.setRequestProperty("User-Agent", "termux-app-debian-proot-bootstrap (+https://github.com/termux/termux-app)");
+            for (java.util.Map.Entry<String, String> header : headers.entrySet())
+                connection.setRequestProperty(header.getKey(), header.getValue());
+            if (!hasHeader(headers, "User-Agent"))
+                connection.setRequestProperty("User-Agent",
+                    "termux-app-debian-proot-bootstrap (+https://github.com/termux/termux-app)");
 
             int code = connection.getResponseCode();
             if (code >= 300 && code < 400) {
@@ -145,6 +154,15 @@ public final class DebianDownloadUtils {
             return connection;
         }
         throw new IOException("Too many redirects while fetching " + url);
+    }
+
+    /** Check whether the header map already defines a request property with the given name (case-insensitive). */
+    private static boolean hasHeader(@NonNull java.util.Map<String, String> headers, @NonNull String name) {
+        for (String key : headers.keySet()) {
+            if (name.equalsIgnoreCase(key))
+                return true;
+        }
+        return false;
     }
 
     @NonNull
