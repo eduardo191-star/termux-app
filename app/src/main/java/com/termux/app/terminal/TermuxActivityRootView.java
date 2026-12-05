@@ -3,7 +3,6 @@ package com.termux.app.terminal;
 import android.content.Context;
 import android.graphics.Rect;
 import android.inputmethodservice.InputMethodService;
-import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
@@ -111,10 +110,9 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
                 Logger.logVerbose(LOG_TAG, "onMeasure: Setting bottom margin to " + marginBottom);
             ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) getLayoutParams();
             params.setMargins(0, 0, 0, marginBottom);
-            marginBottom = null;
-            // setLayoutParams() already triggers requestLayout(); calling it explicitly here
-            // caused an extra layout pass on every measure (layout jitter).
             setLayoutParams(params);
+            marginBottom = null;
+            requestLayout();
         }
     }
 
@@ -131,21 +129,6 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
             Logger.logVerbose(LOG_TAG, ":\nonGlobalLayout:");
 
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) getLayoutParams();
-
-        // Skip in multi/floating window mode as the soft keyboard is detached from
-        // the app window and wrong calculations may cause flicker.
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N &&
-            mActivity.isInMultiWindowMode()) {
-            if (params.bottomMargin != 0) {
-                if (root_view_logging_enabled)
-                    Logger.logVerbose(LOG_TAG, "Resetting bottom margin in multi-window mode");
-                params.setMargins(0, 0, 0, 0);
-                setLayoutParams(params);
-            }
-            marginBottom = null;
-            lastMarginBottom = null;
-            return;
-        }
 
         // Get the position Rects of the bottom space view and the main window holding it
         Rect[] windowAndViewRects = ViewUtils.getWindowAndViewRects(bottomSpaceView, mStatusBarHeight);
@@ -193,8 +176,8 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
                 // if its greater than 0, which was already above the keyboard creating x2x margin.
                 // Adding time check since moving split screen divider in landscape causes jitter
                 // and prevents some infinite loops
-                if ((SystemClock.uptimeMillis() - lastMarginBottomTime) > 40) {
-                    lastMarginBottomTime = SystemClock.uptimeMillis();
+                if ((System.currentTimeMillis() - lastMarginBottomTime) > 40) {
+                    lastMarginBottomTime = System.currentTimeMillis();
                     marginBottom = 0;
                 } else {
                     if (root_view_logging_enabled)
@@ -211,10 +194,10 @@ public class TermuxActivityRootView extends LinearLayout implements ViewTreeObse
             // onGlobalLayout: Bottom margin already equals 0
             if (isVisibleBecauseExtraMargin) {
                 // Adding time check since prevents infinite loops, like in landscape mode in freeform mode in Taskbar
-                if ((SystemClock.uptimeMillis() - lastMarginBottomExtraTime) > 40) {
+                if ((System.currentTimeMillis() - lastMarginBottomExtraTime) > 40) {
                     if (root_view_logging_enabled)
                         Logger.logVerbose(LOG_TAG, "Resetting margin since visible due to extra margin");
-                    lastMarginBottomExtraTime = SystemClock.uptimeMillis();
+                    lastMarginBottomExtraTime = System.currentTimeMillis();
                     // lastMarginBottom must be invalid. May also happen when keyboards are changed.
                     lastMarginBottom = null;
                     setMargin = true;
