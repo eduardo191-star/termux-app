@@ -210,7 +210,26 @@ public final class TerminalEmulator {
     private static final int DECSET_BIT_LEFTRIGHT_MARGIN_MODE = 1 << 11;
     /** Not really DECSET bit... - http://www.vt100.net/docs/vt510-rm/DECSACE */
     private static final int DECSET_BIT_RECTANGULAR_CHANGEATTRIBUTE = 1 << 12;
+    /**
+     * DECSET 2026 - synchronized update / in-band resize handshake.
+     *
+     * When set with `CSI ? 2026 h`, the terminal should hold off redrawing the screen until
+     * `CSI ? 2026 l` is received (or a timeout expires), so that an application (the shell, a TUI
+     * like tmux, vim, htop, etc) can write a complete frame without the user seeing torn or
+     * partially drawn output. Some applications even set it around every refresh.
+     *
+     * - https://gist.github.com/christianparpart/d8a62cc1ab659194337d73e399004036
+     * - https://github.com/contour-terminal/vt-extensions/blob/master/in-band-resize-extension.md
+     */
+    private static final int DECSET_BIT_IN_BAND_SYNC_UPDATE = 1 << 13;
 
+    /** The default timeout after which an active synchronized update is force ended (in milliseconds). */
+    private static final long IN_BAND_SYNC_UPDATE_TIMEOUT_MS_DEFAULT = 1000;
+
+    /** The time when the current synchronized update was started via {@link #beginInBandSyncUpdate()}. */
+    private long mInBandSyncUpdateStartTime;
+    /** The timeout after which an active synchronized update is force ended. */
+    private long mInBandSyncUpdateTimeoutMs = IN_BAND_SYNC_UPDATE_TIMEOUT_MS_DEFAULT;
 
     private String mTitle;
     private final Stack<String> mTitleStack = new Stack<>();
@@ -487,6 +506,8 @@ public final class TerminalEmulator {
                 return DECSET_BIT_MOUSE_PROTOCOL_SGR;
             case 2004:
                 return DECSET_BIT_BRACKETED_PASTE_MODE;
+            case 2026:
+                return DECSET_BIT_IN_BAND_SYNC_UPDATE;
             default:
                 return -1;
             // throw new IllegalArgumentException("Unsupported decset: " + decsetBit);
@@ -680,6 +701,49 @@ public final class TerminalEmulator {
     /** If mouse events are being sent as escape codes to the terminal. */
     public boolean isMouseTrackingActive() {
         return isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE) || isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT);
+    }
+
+    /**
+     * Whether the application has requested a synchronized update and the terminal should currently
+     * avoid redrawing the screen to prevent tearing of partially written frames.
+     *
+     * <p>The update is considered active if {@code CSI ? 2026 h} was received and either
+     * {@code CSI ? 2026 l} has not yet been received or the
+     * {@link #getInBandSyncUpdateTimeoutMs() sync update timeout} has not yet expired. An expired
+     * update is treated as ended, so that a buggy application that forgets to send
+     * {@code CSI ? 2026 l} cannot freeze the terminal.</p>
+     *
+     * @return {@code true} if the screen redraw should be deferred.
+     */
+    public boolean isInBandSyncUpdateActive() {
+        if (!isDecsetInternalBitSet(DECSET_BIT_IN_BAND_SYNC_UPDATE)) return false;
+        return System.currentTimeMillis() - mInBandSyncUpdateStartTime < mInBandSyncUpdateTimeoutMs;
+    }
+
+    /**
+     * Force end a synchronized update, like when it has timed out or when the terminal session is
+     * being displayed again and the latest frame must be shown.
+     */
+    public void endInBandSyncUpdate() {
+        setDecsetinternalBit(DECSET_BIT_IN_BAND_SYNC_UPDATE, false);
+    }
+
+    /** Start a synchronized update, called when {@code CSI ? 2026 h} is received. */
+    private void beginInBandSyncUpdate() {
+        mInBandSyncUpdateStartTime = System.currentTimeMillis();
+    }
+
+    /** Get the timeout after which a synchronized update is force ended, in milliseconds. */
+    public long getInBandSyncUpdateTimeoutMs() {
+        return mInBandSyncUpdateTimeoutMs;
+    }
+
+    /**
+     * Set the timeout after which a synchronized update is force ended, in milliseconds. A
+     * non-positive value restores the default timeout.
+     */
+    public void setInBandSyncUpdateTimeoutMs(long timeoutMs) {
+        mInBandSyncUpdateTimeoutMs = timeoutMs > 0 ? timeoutMs : IN_BAND_SYNC_UPDATE_TIMEOUT_MS_DEFAULT;
     }
 
     private void setDefaultTabStops() {
@@ -1886,6 +1950,10 @@ public final class TerminalEmulator {
             }
             case 2004:
                 // Bracketed paste mode - setting bit is enough.
+                break;
+            case 2026: // Synchronized update (in-band resize handshake).
+                // The bit has already been set/cleared by setDecsetinternalBit() above.
+                if (setting) beginInBandSyncUpdate();
                 break;
             default:
                 unknownParameter(externalBit);

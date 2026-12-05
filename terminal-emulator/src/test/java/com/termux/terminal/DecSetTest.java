@@ -75,4 +75,49 @@ public class DecSetTest extends TerminalTestCase {
 		enterString("\033[?7hhij").assertLinesAre("abh", "ij ", "   ");
 	}
 
+	/** DECSET 2026, synchronized update (used by TUIs to avoid tearing partial frames). */
+	public void testInBandSyncUpdate() {
+		withTerminalSized(3, 3);
+		assertFalse("Synchronized update should not be active by default", mTerminal.isInBandSyncUpdateActive());
+
+		enterString("\033[?2026h"); // Begin synchronized update.
+		assertTrue(mTerminal.isInBandSyncUpdateActive());
+
+		// The screen must still be updated while a synchronized update is active, only the redraw
+		// is deferred, so the application can write a full frame before it is shown.
+		enterString("abc").assertLinesAre("abc", "   ", "   ");
+		assertTrue(mTerminal.isInBandSyncUpdateActive());
+
+		enterString("\033[?2026l"); // End synchronized update.
+		assertFalse(mTerminal.isInBandSyncUpdateActive());
+
+		// Setting again after reset must start a fresh update.
+		enterString("\033[?2026h");
+		assertTrue(mTerminal.isInBandSyncUpdateActive());
+		mTerminal.reset();
+		assertFalse("Terminal reset() should end synchronized update", mTerminal.isInBandSyncUpdateActive());
+	}
+
+	/** An expired synchronized update must not keep deferring redraws forever. */
+	public void testInBandSyncUpdateTimeout() throws Exception {
+		withTerminalSized(3, 3);
+		assertEquals(1000, mTerminal.getInBandSyncUpdateTimeoutMs());
+		mTerminal.setInBandSyncUpdateTimeoutMs(20);
+
+		enterString("\033[?2026h");
+		assertTrue(mTerminal.isInBandSyncUpdateActive());
+		Thread.sleep(60);
+		assertFalse("An expired synchronized update must not stay active", mTerminal.isInBandSyncUpdateActive());
+
+		// Explicitly ending it must work too.
+		enterString("\033[?2026h");
+		assertTrue(mTerminal.isInBandSyncUpdateActive());
+		mTerminal.endInBandSyncUpdate();
+		assertFalse(mTerminal.isInBandSyncUpdateActive());
+
+		// A non-positive timeout restores the default.
+		mTerminal.setInBandSyncUpdateTimeoutMs(0);
+		assertEquals(1000, mTerminal.getInBandSyncUpdateTimeoutMs());
+	}
+
 }
