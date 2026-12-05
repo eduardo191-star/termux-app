@@ -56,6 +56,13 @@ distribution — it is no longer the environment the user lands in.
    binary. Every new terminal session therefore boots Debian automatically — no manual
    `proot-distro` step.
 
+The registry documents are read with the small built in JSON parser (`DebianJsonUtils`,
+`DebianImageManifest`) instead of regular expressions: the official `debian` image is
+published as an OCI image index whose entries nest the `platform` object (plus `annotations`),
+which flat object matching cannot handle. Blob downloads follow redirects manually; both
+absolute locations (registry-1.docker.io redirects to its CDN) and path absolute locations
+(mirror.gcr.io redirects to `/artifacts-downloads/...`) are resolved per RFC 3986.
+
 ### Corrections applied on top of a plain proot setup
 
 | Area | Correction |

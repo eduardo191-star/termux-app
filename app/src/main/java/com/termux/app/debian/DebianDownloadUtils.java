@@ -27,6 +27,8 @@ public final class DebianDownloadUtils {
     private static final int CONNECT_TIMEOUT_MS = 20000;
     private static final int READ_TIMEOUT_MS = 60000;
     private static final int MAX_REDIRECTS = 5;
+    /** Attempts per download; large rootfs downloads over mobile networks benefit from retries. */
+    private static final int MAX_ATTEMPTS = 3;
 
     private DebianDownloadUtils() {
     }
@@ -47,7 +49,7 @@ public final class DebianDownloadUtils {
                                       @NonNull File targetFile,
                                       @Nullable ProgressListener progressListener) throws IOException {
         IOException lastError = null;
-        for (int attempt = 0; attempt < 2; attempt++) {
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             try {
                 if (targetFile.exists() && !targetFile.delete())
                     throw new IOException("Failed to delete stale download target " + targetFile.getAbsolutePath());
@@ -55,7 +57,7 @@ public final class DebianDownloadUtils {
                 return;
             } catch (IOException e) {
                 lastError = e;
-                Logger.logWarn(LOG_TAG, "Download attempt " + (attempt + 1) + " for \"" + url + "\" failed: " + e.getMessage());
+                Logger.logWarn(LOG_TAG, "Download attempt " + attempt + "/" + MAX_ATTEMPTS + " for \"" + url + "\" failed: " + e.getMessage());
             }
         }
         throw lastError != null ? lastError : new IOException("Download failed: " + url);
@@ -166,13 +168,20 @@ public final class DebianDownloadUtils {
     }
 
     @NonNull
-    private static String resolveRedirect(@NonNull String baseUrl, @NonNull String location) {
-        // GitHub raw urls and mirrors frequently redirect to absolute https urls; keep
-        // protocol relative and absolute paths working as well.
+    private static String resolveRedirect(@NonNull String baseUrl, @NonNull String location) throws IOException {
+        // Absolute http(s) locations are what registry-1.docker.io uses for its blob redirects.
         if (location.startsWith("http://") || location.startsWith("https://"))
             return location;
         if (location.startsWith("//"))
             return "https:" + location;
-        return baseUrl.endsWith("/") ? baseUrl + location : baseUrl + "/" + location;
+        // Path absolute ("/artifacts-downloads/...", used by mirror.gcr.io blob redirects) and
+        // relative locations are resolved against the current url (RFC 3986, section 5).
+        java.net.URL base = new URL(baseUrl);
+        if (location.startsWith("/")) {
+            String port = base.getPort() != -1 ? ":" + base.getPort() : "";
+            return base.getProtocol() + "://" + base.getHost() + port + location;
+        }
+        int lastSlash = baseUrl.lastIndexOf('/');
+        return lastSlash >= 0 ? baseUrl.substring(0, lastSlash + 1) + location : location;
     }
 }

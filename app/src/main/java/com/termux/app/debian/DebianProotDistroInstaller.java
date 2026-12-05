@@ -24,8 +24,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
 import static com.termux.shared.termux.TermuxConstants.TERMUX_PREFIX_DIR_PATH;
@@ -253,7 +251,7 @@ public final class DebianProotDistroInstaller {
         for (String registry : registries) {
             try {
                 Map<String, String> headers = new HashMap<>();
-                headers.put("Accept", String.join(", ",
+                headers.put("Accept", join(", ",
                     "application/vnd.docker.distribution.manifest.list.v2+json",
                     "application/vnd.oci.image.index.v1+json",
                     "application/vnd.docker.distribution.manifest.v2+json",
@@ -262,26 +260,26 @@ public final class DebianProotDistroInstaller {
                 if (registry.equals(DebianProotConstants.DOCKER_REGISTRY_URL)) {
                     // Anonymous pull token for registry-1.docker.io.
                     String tokenResponse = DebianDownloadUtils.fetchText(DebianProotConstants.DOCKER_AUTH_URL);
-                    Matcher matcher = Pattern.compile("\"token\"\\s*:\\s*\"([^\"]+)\"").matcher(tokenResponse);
-                    if (!matcher.find())
+                    String token = DebianImageManifest.findToken(tokenResponse);
+                    if (token == null)
                         throw new IOException("Failed to parse docker registry token response");
-                    headers.put("Authorization", "Bearer " + matcher.group(1));
+                    headers.put("Authorization", "Bearer " + token);
                 }
 
                 String manifestList = DebianDownloadUtils.fetchText(registry + "manifests/latest", headers);
-                String manifestDigest = findManifestDigest(manifestList, architecture);
+                String manifestDigest = DebianImageManifest.findManifestDigest(manifestList, architecture);
                 if (manifestDigest == null)
                     throw new IOException("No linux/" + architecture + " manifest found for debian:trixie");
 
-                headers.put("Accept", String.join(", ",
+                headers.put("Accept", join(", ",
                     "application/vnd.docker.distribution.manifest.v2+json",
                     "application/vnd.oci.image.manifest.v1+json"));
                 String manifest = DebianDownloadUtils.fetchText(registry + "manifests/" + manifestDigest, headers);
-                String layerDigest = findLastLayerDigest(manifest);
+                String layerDigest = DebianImageManifest.findLastLayerDigest(manifest);
                 if (layerDigest == null)
                     throw new IOException("No layer found in the debian:trixie manifest");
 
-                headers.put("Accept", String.join(", ",
+                headers.put("Accept", join(", ",
                     "application/vnd.docker.distribution.layer.v1.tar+gzip",
                     "application/vnd.oci.image.layer.v1.tar+gzip",
                     "*/*"));
@@ -294,51 +292,6 @@ public final class DebianProotDistroInstaller {
             }
         }
         throw lastError != null ? lastError : new IOException("Failed to download the Debian rootfs");
-    }
-
-    /** Find the manifest digest of the requested architecture inside a manifest list/index. */
-    @Nullable
-    private static String findManifestDigest(@NonNull String manifestListJson, @NonNull String architecture) {
-        // Both docker manifest lists and OCI image indexes nest the platform object per manifest.
-        Pattern manifestPattern = Pattern.compile("\\{[^{}]*?\"digest\"\\s*:\\s*\"([^\"]+)\"[^{}]*?\\}");
-        Matcher matcher = manifestPattern.matcher(manifestListJson);
-        String armFallback = null;
-        while (matcher.find()) {
-            String object = matcher.group(0);
-            String digest = matcher.group(1);
-            String arch = jsonField(object, "architecture");
-            String variant = jsonField(object, "variant");
-            String os = jsonField(object, "os");
-
-            if (os != null && !os.equals("linux")) continue;
-            if (architecture.equals("arm")) {
-                if ("arm".equals(arch) && (variant == null || variant.startsWith("v7"))) {
-                    if (variant != null && variant.startsWith("v7")) return digest;
-                    armFallback = digest;
-                }
-                continue;
-            }
-            if (architecture.equals(arch))
-                return digest;
-        }
-        return armFallback;
-    }
-
-    /** Return the digest of the (single) layer of a docker/OCI image manifest. */
-    @Nullable
-    private static String findLastLayerDigest(@NonNull String manifestJson) {
-        Pattern layerPattern = Pattern.compile("\"digest\"\\s*:\\s*\"(sha256:[^\"]+)\"");
-        Matcher matcher = layerPattern.matcher(manifestJson);
-        String last = null;
-        while (matcher.find())
-            last = matcher.group(1);
-        return last;
-    }
-
-    @Nullable
-    private static String jsonField(@NonNull String json, @NonNull String field) {
-        Matcher matcher = Pattern.compile("\"" + field + "\"\\s*:\\s*\"([^\"]*)\"").matcher(json);
-        return matcher.find() ? matcher.group(1) : null;
     }
 
     /**
@@ -618,6 +571,17 @@ public final class DebianProotDistroInstaller {
                 }
             }
         }
+    }
+
+    /** Join string parts without String.join, which is not available below Android API 26. */
+    @NonNull
+    private static String join(@NonNull String delimiter, @NonNull String... parts) {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) builder.append(delimiter);
+            builder.append(parts[i]);
+        }
+        return builder.toString();
     }
 
     private static void verifySha256(@NonNull File file, @NonNull String expectedSha256) throws IOException {
