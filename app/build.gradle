@@ -40,6 +40,11 @@ android {
         implementation "io.noties.markwon:linkify:$markwonVersion"
         implementation "io.noties.markwon:recycler:$markwonVersion"
 
+        // Compression codecs needed to unpack the Debian rootfs and .deb packages (data.tar.xz
+        // and data.tar.zst) during the Debian proot bootstrap installation.
+        implementation "org.tukaani:xz:1.9"
+        implementation "com.github.luben:zstd-jni:1.5.5-2@aar"
+
         implementation project(":terminal-view")
         implementation project(":termux-shared")
     }

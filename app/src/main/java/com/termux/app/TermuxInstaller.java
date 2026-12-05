@@ -12,6 +12,7 @@ import android.view.WindowManager;
 
 import com.termux.BuildConfig;
 import com.termux.R;
+import com.termux.app.debian.DebianProotDistroInstaller;
 import com.termux.shared.file.FileUtils;
 import com.termux.shared.shell.command.ExecutionCommand;
 import com.termux.shared.shell.command.runner.app.AppShell;
@@ -117,7 +118,9 @@ final class TermuxInstaller {
             if (TermuxFileUtils.isTermuxPrefixDirectoryEmpty()) {
                 Logger.logInfo(LOG_TAG, "The termux prefix directory \"" + TERMUX_PREFIX_DIR_PATH + "\" exists but is empty or only contains specific unimportant files.");
             } else {
-                whenDone.run();
+                // The termux bootstrap prefix exists; automatically install the Debian proot
+                // distribution that replaces the classic bootstrap as the user environment.
+                DebianProotDistroInstaller.setupDebianProotDistro(activity, whenDone);
                 return;
             }
         } else if (FileUtils.fileExists(TERMUX_PREFIX_DIR_PATH, false)) {
@@ -261,7 +264,11 @@ final class TermuxInstaller {
                     // Recreate env file since termux prefix was wiped earlier
                     TermuxShellEnvironment.writeEnvironmentToFile(activity);
 
-                    activity.runOnUiThread(whenDone);
+                    // Automatically replace the classic bootstrap as the user environment with
+                    // the Debian proot distribution (downloads Debian + proot, provisions the
+                    // user profile and installs the Debian login wrapper).
+                    activity.runOnUiThread(() ->
+                        DebianProotDistroInstaller.setupDebianProotDistro(activity, whenDone));
 
                 } catch (final Exception e) {
                     showBootstrapErrorDialog(activity, whenDone, Logger.getStackTracesMarkdownString(null, Logger.getStackTracesStringArray(e)));
