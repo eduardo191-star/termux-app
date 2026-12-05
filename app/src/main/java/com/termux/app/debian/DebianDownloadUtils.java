@@ -1,0 +1,160 @@
+package com.termux.app.debian;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import com.termux.shared.logger.Logger;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Small HTTP helpers used by the Debian proot distribution installer.
+ *
+ * All downloads are verified by HTTP status code and, when a checksum is known, by the caller.
+ */
+public final class DebianDownloadUtils {
+
+    private static final String LOG_TAG = "DebianDownloadUtils";
+
+    private static final int CONNECT_TIMEOUT_MS = 20000;
+    private static final int READ_TIMEOUT_MS = 60000;
+    private static final int MAX_REDIRECTS = 5;
+
+    private DebianDownloadUtils() {
+    }
+
+    /** Progress callback receiving the number of bytes processed so far and the total size (-1 if unknown). */
+    public interface ProgressListener {
+        void onProgress(long bytes, long totalBytes);
+    }
+
+    /** Download a URL to a local file, following redirects and retrying once on transient failures. */
+    public static void downloadToFile(@NonNull String url, @NonNull File targetFile,
+                                      @Nullable ProgressListener progressListener) throws IOException {
+        downloadToFile(url, java.util.Collections.emptyMap(), targetFile, progressListener);
+    }
+
+    /** Download a URL to a local file with custom request headers. */
+    public static void downloadToFile(@NonNull String url, @NonNull java.util.Map<String, String> headers,
+                                      @NonNull File targetFile,
+                                      @Nullable ProgressListener progressListener) throws IOException {
+        IOException lastError = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                if (targetFile.exists() && !targetFile.delete())
+                    throw new IOException("Failed to delete stale download target " + targetFile.getAbsolutePath());
+                downloadToFileOnce(url, headers, targetFile, progressListener);
+                return;
+            } catch (IOException e) {
+                lastError = e;
+                Logger.logWarn(LOG_TAG, "Download attempt " + (attempt + 1) + " for \"" + url + "\" failed: " + e.getMessage());
+            }
+        }
+        throw lastError != null ? lastError : new IOException("Download failed: " + url);
+    }
+
+    private static void downloadToFileOnce(@NonNull String url, @NonNull java.util.Map<String, String> headers,
+                                           @NonNull File targetFile,
+                                           @Nullable ProgressListener progressListener) throws IOException {
+        HttpURLConnection connection = openConnection(url, "GET");
+        for (java.util.Map.Entry<String, String> header : headers.entrySet())
+            connection.setRequestProperty(header.getKey(), header.getValue());
+        try {
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300)
+                throw new IOException("HTTP " + code + " while downloading " + url);
+
+            long totalBytes = connection.getContentLengthLong();
+            File tempFile = new File(targetFile.getAbsolutePath() + ".part");
+            try (InputStream input = connection.getInputStream();
+                 OutputStream output = new FileOutputStream(tempFile)) {
+                byte[] buffer = new byte[65536];
+                long processed = 0;
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, read);
+                    processed += read;
+                    if (progressListener != null)
+                        progressListener.onProgress(processed, totalBytes);
+                }
+            }
+            if (!tempFile.renameTo(targetFile))
+                throw new IOException("Failed to move downloaded file to " + targetFile.getAbsolutePath());
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    /** Fetch a (small) text resource. Redirects are followed. */
+    @NonNull
+    public static String fetchText(@NonNull String url) throws IOException {
+        return fetchText(url, java.util.Collections.emptyMap());
+    }
+
+    /** Fetch a (small) text resource with custom request headers. */
+    @NonNull
+    public static String fetchText(@NonNull String url, @NonNull java.util.Map<String, String> headers) throws IOException {
+        HttpURLConnection connection = openConnection(url, "GET");
+        for (java.util.Map.Entry<String, String> header : headers.entrySet())
+            connection.setRequestProperty(header.getKey(), header.getValue());
+        try {
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300)
+                throw new IOException("HTTP " + code + " while fetching " + url);
+            try (InputStream input = connection.getInputStream();
+                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) != -1)
+                    output.write(buffer, 0, read);
+                return new String(output.toByteArray(), StandardCharsets.UTF_8);
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    /** Open a connection that identifies itself and follows both HTTP and (best effort) relative redirects. */
+    private static HttpURLConnection openConnection(@NonNull String url, @NonNull String method) throws IOException {
+        String currentUrl = url;
+        for (int redirects = 0; redirects < MAX_REDIRECTS; redirects++) {
+            HttpURLConnection connection = (HttpURLConnection) new URL(currentUrl).openConnection();
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setRequestMethod(method);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("User-Agent", "termux-app-debian-proot-bootstrap (+https://github.com/termux/termux-app)");
+
+            int code = connection.getResponseCode();
+            if (code >= 300 && code < 400) {
+                String location = connection.getHeaderField("Location");
+                connection.disconnect();
+                if (location == null || location.isEmpty())
+                    throw new IOException("Redirect without Location header from " + currentUrl);
+                currentUrl = resolveRedirect(currentUrl, location);
+                continue;
+            }
+            return connection;
+        }
+        throw new IOException("Too many redirects while fetching " + url);
+    }
+
+    @NonNull
+    private static String resolveRedirect(@NonNull String baseUrl, @NonNull String location) {
+        // GitHub raw urls and mirrors frequently redirect to absolute https urls; keep
+        // protocol relative and absolute paths working as well.
+        if (location.startsWith("http://") || location.startsWith("https://"))
+            return location;
+        if (location.startsWith("//"))
+            return "https:" + location;
+        return baseUrl.endsWith("/") ? baseUrl + location : baseUrl + "/" + location;
+    }
+}

@@ -28,6 +28,7 @@ import android.widget.Toast;
 
 import com.termux.R;
 import com.termux.app.api.file.FileReceiverActivity;
+import com.termux.app.debian.DebianProotDistroInstaller;
 import com.termux.app.terminal.TermuxActivityRootView;
 import com.termux.app.terminal.TermuxTerminalSessionActivityClient;
 import com.termux.app.terminal.io.TermuxTerminalExtraKeys;
@@ -800,6 +801,18 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         Logger.logVerbose(LOG_TAG, "onActivityResult: requestCode: " + requestCode + ", resultCode: "  + resultCode + ", data: "  + IntentUtils.getIntentString(data));
         if (requestCode == PermissionUtils.REQUEST_GRANT_STORAGE_PERMISSION) {
             requestStoragePermission(true);
+        }
+
+        if (requestCode == DebianProotDistroInstaller.REQUEST_CODE_SETUP_PROFILE) {
+            // Continue the automatic Debian proot distribution installation once the user
+            // saved the profile (or skipped it).
+            DebianProotDistroInstaller.onProfileSetupResult(this, requestCode, resultCode, data, () -> {
+                try {
+                    mTermuxTerminalSessionActivityClient.addNewSession(false, null);
+                } catch (WindowManager.BadTokenException e) {
+                    // Activity finished - ignore.
+                }
+            });
         }
     }
 

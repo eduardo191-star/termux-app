@@ -31,6 +31,40 @@
     <string name="bootstrap_error_body">&TERMUX_APP_NAME; was unable to install the bootstrap packages.</string>
     <string name="bootstrap_error_abort">Abort</string>
     <string name="bootstrap_error_try_again">Try again</string>
+
+    <!-- Debian proot distribution bootstrap -->
+    <string name="debian_installer_body">Installing Debian proot distribution…</string>
+    <string name="debian_installer_download_rootfs">Downloading the latest Debian rootfs…</string>
+    <string name="debian_installer_extract_rootfs">Extracting the Debian rootfs…</string>
+    <string name="debian_installer_download_proot">Downloading the latest proot from Debian…</string>
+    <string name="debian_installer_download_proot_host">Downloading the Android proot launcher…</string>
+    <string name="debian_installer_firstboot">Configuring your Debian user account…</string>
+    <string name="debian_installer_error_title">&TERMUX_APP_NAME; Debian Setup Error</string>
+    <string name="debian_installer_error_retry">Try again</string>
+
+    <!-- Debian proot distribution first launch setup -->
+    <string name="debian_setup_title">Set up your Debian environment</string>
+    <string name="debian_setup_description">&TERMUX_APP_NAME; will install a Debian distribution
+        that replaces the classic bootstrap. Configure the basic information of your Debian user
+        account below. You can change everything later from inside the terminal.</string>
+    <string name="debian_setup_username_label">Username</string>
+    <string name="debian_setup_username_hint">user</string>
+    <string name="debian_setup_full_name_label">Full name (optional)</string>
+    <string name="debian_setup_full_name_hint">Your Name</string>
+    <string name="debian_setup_hostname_label">Host name</string>
+    <string name="debian_setup_password_label">Password</string>
+    <string name="debian_setup_password_hint">Password (optional)</string>
+    <string name="debian_setup_password_confirm_hint">Confirm password</string>
+    <string name="debian_setup_password_note">The password is used for your Debian account and
+        for sudo. Leave both fields empty to create the account without a password.</string>
+    <string name="debian_setup_save_button">Save and install</string>
+    <string name="debian_setup_skip_button">Skip</string>
+    <string name="debian_setup_skipped_message">Using the default profile (user \"termux\")</string>
+    <string name="debian_setup_error_username_empty">A username is required</string>
+    <string name="debian_setup_error_username_invalid">Lowercase letters, digits, \"-\" and \"_\" only, max 32 characters</string>
+    <string name="debian_setup_error_hostname_invalid">Invalid host name</string>
+    <string name="debian_setup_error_password_mismatch">Passwords do not match</string>
+    <string name="debian_setup_error_password_too_short">Use at least 4 characters</string>
     <string name="bootstrap_error_apk_bootstrap_variant_min_sdk_incompatible">The APK bootstrap variant %1$s
         of currently installed &TERMUX_APP_NAME; app is not compatible with the Android version %2$s
         (sdk `%3$d`) of the device and it requires minimum Android version %4$s (sdk `%5$d`).
